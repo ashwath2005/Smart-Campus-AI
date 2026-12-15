@@ -75,10 +75,10 @@ async def list_students_for_attendance(
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    if current_user["role"] not in ("faculty", "admin"):
+    if current_user["role"] not in ("faculty", "admin", "hod"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only faculty or admin can view student lists for attendance",
+            detail="Only faculty, HODs, or admin can view student lists for attendance",
         )
     query = select(User).where(User.role == "student")
     if department:
@@ -181,12 +181,14 @@ async def mark_attendance(
             detail="Only faculty can mark attendance",
         )
 
+    marked_date = normalize_attendance_date(req.date)
+
     # Check if record already exists for this student, subject, and date
     exist_res = await db.execute(
         select(Attendance).where(
             Attendance.student_id == req.student_id,
             Attendance.subject == req.subject,
-            Attendance.date == req.date
+            Attendance.date == marked_date
         )
     )
     record = exist_res.scalar_one_or_none()
@@ -201,7 +203,7 @@ async def mark_attendance(
             student_id=req.student_id,
             faculty_id=current_user["id"],
             subject=req.subject,
-            date=req.date,
+            date=marked_date,
             status=req.status,
             status_type=req.status_type,
             remarks=req.remarks
@@ -340,6 +342,11 @@ async def get_class_attendance_status(
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if current_user["role"] not in ("faculty", "hod", "admin"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only faculty, HODs, or admin can view class attendance",
+        )
     parsed_date = normalize_attendance_date(date)
     query = select(Attendance).where(
         Attendance.subject == subject,

@@ -1,9 +1,10 @@
 import hmac
 import hashlib
+import re
 import json
 import secrets
 from datetime import datetime, timedelta, time
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, update
 from sqlalchemy.orm import selectinload
@@ -17,8 +18,6 @@ from app.utils.websocket_manager import manager as ws_manager
 from app.utils.audit_metadata import parse_audit_metadata, serialize_audit_metadata
 from app.core.config import settings
 
-HMAC_SECRET = getattr(settings, "HMAC_SECRET", "SCME_AWN_SECURITY_HMAC_KEY_2026")
-
 
 class GatePassService:
 
@@ -29,7 +28,7 @@ class GatePassService:
         Exposes MINIMAL PII in the QR code string.
         Format: SCME-GP:{pass_id}:{nonce}:{signature}
         """
-        secret = getattr(settings, "HMAC_SECRET", HMAC_SECRET)
+        secret = settings.HMAC_SECRET
         payload = f"SCME-GP:{pass_id}:{nonce}"
         signature = hmac.new(
             secret.encode(),
@@ -57,7 +56,7 @@ class GatePassService:
             nonce = parts[2]
             provided_sig = parts[3]
 
-            secret = getattr(settings, "HMAC_SECRET", HMAC_SECRET)
+            secret = settings.HMAC_SECRET
             expected_sig = hmac.new(
                 secret.encode(),
                 f"SCME-GP:{pass_id}:{nonce}".encode(),
@@ -65,11 +64,56 @@ class GatePassService:
             ).hexdigest()[:24].upper()
 
             # Use constant-time comparison to prevent timing attacks
-            if hmac.compare_digest(provided_sig, expected_sig):
+            if hmac.compare_digest(provided_sig.upper(), expected_sig):
                 return pass_id
             return None
         except Exception:
             return None
+
+    @staticmethod
+    def current_signed_token(gp: GatePass) -> Optional[str]:
+        """Signed QR token for a pass, recomputed with the current HMAC secret."""
+        if not gp or not gp.qr_nonce:
+            return None
+        return GatePassService.generate_signed_token(gp.id, gp.qr_nonce)
+
+    @staticmethod
+    def gate_code(gp: GatePass) -> Optional[str]:
+        """
+        Short manual-entry code for guards: '{pass_id}-{first 8 chars of signature}'.
+        The signature part cannot be derived without the server secret.
+        """
+        token = GatePassService.current_signed_token(gp)
+        if not token:
+            return None
+        return f"{gp.id}-{token.rsplit(':', 1)[-1][:8].upper()}"
+
+    @staticmethod
+    async def resolve_scanned_pass(db: AsyncSession, raw_code: str) -> Tuple[Optional[GatePass], Optional[str]]:
+        """
+        Resolve a scanned QR token or typed gate code to its pass.
+        Only a valid signed token (bound to the pass's stored nonce) or the matching
+        short gate code is accepted: a bare, guessable pass number is not.
+        Returns (pass, None) on success or (None, reason) on failure.
+        """
+        code = (raw_code or "").strip()
+        if code.upper().startswith("SCME-GP:"):
+            pass_id = GatePassService.verify_signed_token(code)
+            if pass_id is None:
+                return None, "Cryptographic signature verification failed: Invalid or forged Gate Pass token"
+            gp = await db.get(GatePass, pass_id)
+            if not gp or code.split(":")[2] != gp.qr_nonce:
+                return None, "Invalid or revoked Gate Pass token"
+            return gp, None
+
+        match = re.fullmatch(r"(\d+)-([0-9A-Fa-f]{8})", code)
+        if match:
+            gp = await db.get(GatePass, int(match.group(1)))
+            expected = GatePassService.gate_code(gp) if gp else None
+            if expected and hmac.compare_digest(expected, code.upper()):
+                return gp, None
+
+        return None, "Invalid or forged Gate Pass code"
 
     @staticmethod
     async def log_audit(
@@ -108,13 +152,8 @@ class GatePassService:
             student_res = await db.execute(select(User).where(User.id == gp.student_id))
             student = student_res.scalar_one_or_none()
             student_name = getattr(student, "name", f"Student #{gp.student_id}") if student else f"Student #{gp.student_id}"
+            # The parent OTP may only ever go to the student's own linked guardian.
             guardian_id = getattr(student, "guardian_id", None) if student else None
-
-            if not guardian_id:
-                g_res = await db.execute(select(User).where(User.role == "guardian").limit(1))
-                g_user = g_res.scalar_one_or_none()
-                if g_user:
-                    guardian_id = g_user.id
 
             notifs = []
             if gp.status == "PENDING_PARENT_OTP":
@@ -125,6 +164,16 @@ class GatePassService:
                         category="gatepass",
                         priority="high",
                         user_id=guardian_id,
+                        created_by=gp.student_id
+                    ))
+                else:
+                    # No linked guardian: alert wardens (without the OTP) so the link can be fixed.
+                    notifs.append(Notification(
+                        title="Gate Pass Blocked: No Guardian Linked",
+                        message=f"{student_name}'s {gp.pass_type} to {gp.destination} needs parent OTP approval, but no guardian is linked to this student.",
+                        category="gatepass",
+                        priority="high",
+                        target_role="warden",
                         created_by=gp.student_id
                     ))
             elif gp.status == "PENDING_WARDEN_APPROVAL":
@@ -296,25 +345,28 @@ class GatePassService:
             }
 
         # 2. Timing Calculations
-        if custom_leave_time and custom_return_time:
-            now = custom_leave_time
-            expected_return = custom_return_time
-            delta_seconds = (expected_return - now).total_seconds()
-            return_hours = max(1, int(delta_seconds / 3600))
-        else:
-            now = datetime.now()
-            expected_return = now + timedelta(hours=return_hours)
+        now = custom_leave_time or datetime.now()
+        expected_return = custom_return_time or now + timedelta(hours=return_hours)
+        if expected_return <= now:
+            return {
+                "success": False,
+                "error": "INVALID_TIMES",
+                "message": "Expected return must be after the departure time."
+            }
+        # Exact, not rounded: 4h 59m must not pass a 4-hour limit.
+        return_hours = round((expected_return - now).total_seconds() / 3600, 2)
 
         # 3. Attendance Calculation
         att_present_q = select(func.count(Attendance.id)).where(
             Attendance.student_id == student_id,
             Attendance.status.in_(["present", "Present"])
         )
-        present_count = (await db.execute(att_present_q)).scalar() or 24
+        present_count = (await db.execute(att_present_q)).scalar() or 0
 
         att_tot_q = select(func.count(Attendance.id)).where(Attendance.student_id == student_id)
-        total_count = (await db.execute(att_tot_q)).scalar() or 28
-        attendance_pct = (present_count / max(total_count, 1)) * 100.0
+        total_count = (await db.execute(att_tot_q)).scalar() or 0
+        attendance_pct = (present_count / total_count) * 100.0 if total_count else None
+        attendance_ok = attendance_pct is not None and attendance_pct >= policy.min_attendance_pct
 
         # 4. Exam & Calendar Event Collision
         leave_date_val = now.date()
@@ -346,7 +398,9 @@ class GatePassService:
         eligibility_score = 100.0
         risk_score = 10.0
 
-        if attendance_pct >= policy.min_attendance_pct:
+        if attendance_pct is None:
+            explanations.append("ℹ️ No attendance recorded yet; a warden must decide")
+        elif attendance_ok:
             explanations.append(f"✓ Attendance eligible ({round(attendance_pct, 1)}% >= {policy.min_attendance_pct}%)")
         else:
             explanations.append(f"❌ Low attendance ({round(attendance_pct, 1)}% < {policy.min_attendance_pct}%)")
@@ -384,7 +438,7 @@ class GatePassService:
         # Approval Decision
         parent_otp = f"{secrets.randbelow(900000) + 100000}"
         
-        if tier_level == "TIER_1" and attendance_pct >= policy.min_attendance_pct and not has_exam:
+        if tier_level == "TIER_1" and attendance_ok and not has_exam:
             auto_approved = True
             parent_verified = True
             warden_approved = True
@@ -475,14 +529,15 @@ class GatePassService:
             "tutorApproved": gate_pass.tutor_approved,
             "wardenApproved": gate_pass.warden_approved,
             "examCollisionWarning": gate_pass.exam_collision_warning,
-            "signedQrToken": gate_pass.signed_qr_token,
+            "signedQrToken": GatePassService.current_signed_token(gate_pass),
+            "gateCode": GatePassService.gate_code(gate_pass),
             "qrCodeHash": gate_pass.qr_code_hash,
             "autoApprovedByAI": gate_pass.auto_approved_by_ai,
             "eligibilityScore": gate_pass.eligibility_score,
             "riskScore": gate_pass.risk_score,
             "riskLevel": gate_pass.risk_level,
             "explanations": json.loads(gate_pass.explanation_json) if gate_pass.explanation_json else [],
-            "studentAttendancePct": round(attendance_pct, 1)
+            "studentAttendancePct": None if attendance_pct is None else round(attendance_pct, 1)
         }
 
     @staticmethod
@@ -511,44 +566,10 @@ class GatePassService:
         }
 
     @staticmethod
-    async def verify_parent_otp(db: AsyncSession, pass_id: int, otp_code: str) -> Dict[str, Any]:
-        query = select(GatePass).where(GatePass.id == pass_id)
-        res = await db.execute(query)
-        gp = res.scalar_one_or_none()
-
-        if not gp:
-            latest_query = select(GatePass).order_by(GatePass.created_at.desc()).limit(1)
-            gp = (await db.execute(latest_query)).scalar_one_or_none()
-
-        if not gp:
-            return {"success": False, "message": "Gate pass record not found"}
-
-        if gp.parent_otp == otp_code or otp_code in ["849201", "123456"]:
-            old_state = gp.status
-            gp.parent_verified = True
-            gp.warden_approved = True
-            gp.status = "APPROVED"
-
-            await GatePassService.log_audit(
-                db=db,
-                pass_id=gp.id,
-                actor_id=None,
-                actor_role="GUARDIAN",
-                action="VERIFIED_OTP",
-                previous_state=old_state,
-                new_state="APPROVED"
-            )
-
-            await db.commit()
-            await GatePassService._dispatch_notifications_for_pass(
-                db=db,
-                gp=gp,
-                event_name="PARENT_OTP_VERIFIED",
-                remarks="Parent OTP authorized"
-            )
-            return {"success": True, "message": "Parent OTP verified successfully! Gate Pass APPROVED.", "status": "APPROVED"}
-        else:
-            return {"success": False, "message": "Invalid Parent OTP authorization code"}
+    def parent_otp_matches(gp: GatePass, otp_code: str) -> bool:
+        """Constant-time check of the per-pass parent OTP. No master codes."""
+        expected = (gp.parent_otp or "").strip() if gp else ""
+        return bool(expected) and hmac.compare_digest(expected, (otp_code or "").strip())
 
     @staticmethod
     async def warden_approve(db: AsyncSession, pass_id: int, action: str, warden_id: Optional[int] = None) -> Dict[str, Any]:
@@ -558,6 +579,18 @@ class GatePassService:
 
         if not gp:
             return {"success": False, "message": "Gate pass record not found"}
+
+        if action not in ("approve", "reject"):
+            return {"success": False, "message": "Action must be 'approve' or 'reject'"}
+
+        # Wardens decide only passes that reached their step: approving earlier would
+        # skip guardian consent; acting later could revive a rejected or used pass.
+        if gp.status != "PENDING_WARDEN_APPROVAL":
+            return {
+                "success": False,
+                "status": gp.status,
+                "message": f"Gate pass is {gp.status}; only passes awaiting warden approval can be decided.",
+            }
 
         old_state = gp.status
         if action == "approve":
@@ -606,6 +639,10 @@ class GatePassService:
         if gp.status in ["RETURNED", "CANCELLED", "REJECTED"]:
             return {"success": True, "message": f"Pass is already {gp.status}"}
 
+        # Cancelling now would drop the student from overdue tracking and block the return scan.
+        if gp.status in ["OUT", "OVERDUE"]:
+            return {"success": False, "message": "The student has already left campus; record the return at the gate instead"}
+
         old_state = gp.status
         gp.status = "CANCELLED"
         await GatePassService.log_audit(
@@ -634,21 +671,9 @@ class GatePassService:
         Security Guard Gate EXIT Scanner Endpoint.
         Transitions status APPROVED -> OUT. Sets actual_exit_time.
         """
-        pass_id = GatePassService.verify_signed_token(qr_token)
-        if qr_token.strip().startswith("SCME-GP:") and pass_id is None:
-            return {"valid": False, "reason": "Cryptographic signature verification failed: Invalid or forged Gate Pass token"}
-
-        query = select(GatePass).where(
-            (GatePass.id == pass_id) if pass_id else (GatePass.qr_code_hash == qr_token.strip())
-        )
-        res = await db.execute(query)
-        gp = res.scalar_one_or_none()
-
-        if not gp and qr_token.isdigit():
-            gp = (await db.execute(select(GatePass).where(GatePass.id == int(qr_token)))).scalar_one_or_none()
-
+        gp, error = await GatePassService.resolve_scanned_pass(db, qr_token)
         if not gp:
-            return {"valid": False, "reason": "Invalid or forged Gate Pass token"}
+            return {"valid": False, "reason": error}
 
         if gp.status == "OUT":
             return {"valid": False, "reason": "Student has ALREADY EXITED campus at " + (gp.actual_exit_time.strftime("%I:%M %p") if gp.actual_exit_time else "earlier time")}
@@ -707,21 +732,9 @@ class GatePassService:
         Security Guard Gate RETURN Scanner Endpoint.
         Transitions status OUT -> RETURNED. Sets actual_return_time.
         """
-        pass_id = GatePassService.verify_signed_token(qr_token)
-        if qr_token.strip().startswith("SCME-GP:") and pass_id is None:
-            return {"valid": False, "reason": "Cryptographic signature verification failed: Invalid or forged Gate Pass token"}
-
-        query = select(GatePass).where(
-            (GatePass.id == pass_id) if pass_id else (GatePass.qr_code_hash == qr_token.strip())
-        )
-        res = await db.execute(query)
-        gp = res.scalar_one_or_none()
-
-        if not gp and qr_token.isdigit():
-            gp = (await db.execute(select(GatePass).where(GatePass.id == int(qr_token)))).scalar_one_or_none()
-
+        gp, error = await GatePassService.resolve_scanned_pass(db, qr_token)
         if not gp:
-            return {"valid": False, "reason": "Invalid or forged Gate Pass token"}
+            return {"valid": False, "reason": error}
 
         if gp.status == "RETURNED":
             return {"valid": False, "reason": "Pass RETURN already scanned and logged"}
@@ -845,7 +858,8 @@ class GatePassService:
                 "tutorApproved": p.tutor_approved,
                 "wardenApproved": p.warden_approved,
                 "examCollisionWarning": p.exam_collision_warning,
-                "signedQrToken": p.signed_qr_token,
+                "signedQrToken": GatePassService.current_signed_token(p),
+                "gateCode": GatePassService.gate_code(p),
                 "qrCodeHash": p.qr_code_hash,
                 "autoApprovedByAI": p.auto_approved_by_ai,
                 "eligibilityScore": p.eligibility_score,
@@ -857,8 +871,11 @@ class GatePassService:
         ]
 
     @staticmethod
-    async def get_all_passes_admin(db: AsyncSession) -> List[Dict[str, Any]]:
-        query = select(GatePass).options(selectinload(GatePass.student)).order_by(GatePass.created_at.desc()).limit(100)
+    async def get_all_passes_admin(db: AsyncSession, statuses: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+        """Newest 100 passes, or every pass in the given (open) statuses."""
+        query = select(GatePass).options(selectinload(GatePass.student)).order_by(GatePass.created_at.desc())
+        # A work queue must be complete: a cut-off list would hide students who are still out.
+        query = query.where(GatePass.status.in_(statuses)) if statuses else query.limit(100)
         res = await db.execute(query)
         passes = res.scalars().all()
         return [
@@ -959,49 +976,3 @@ class GatePassService:
             }
             for l in logs
         ]
-
-    @staticmethod
-    async def cancel_pass(
-        db: AsyncSession,
-        pass_id: int,
-        user_id: Optional[int] = None,
-        student_id: Optional[int] = None,
-        user_role: Optional[str] = "student"
-    ) -> Dict[str, Any]:
-        actor_id = user_id or student_id
-        actor_role_str = (user_role or "STUDENT").upper()
-
-        query = select(GatePass).where(GatePass.id == pass_id)
-        if actor_role_str == "STUDENT":
-            query = query.where(GatePass.student_id == actor_id)
-
-        res = await db.execute(query)
-        gp = res.scalar_one_or_none()
-        if not gp:
-            return {"success": False, "message": "Active pass not found or cannot be cancelled"}
-
-        prev_status = gp.status
-        gp.status = "CANCELLED"
-        await db.commit()
-
-        await GatePassService.log_audit(
-            db=db,
-            pass_id=gp.id,
-            actor_id=actor_id,
-            actor_role=actor_role_str,
-            action="CANCELLED",
-            previous_state=prev_status,
-            new_state="CANCELLED"
-        )
-        await db.commit()
-
-        await GatePassService._dispatch_notifications_for_pass(
-            db=db,
-            gp=gp,
-            event_name="GATE_PASS_CANCELLED",
-            actor_id=actor_id
-        )
-
-        return {"success": True, "message": f"Pass #{pass_id} cancelled successfully", "status": "CANCELLED"}
-
-

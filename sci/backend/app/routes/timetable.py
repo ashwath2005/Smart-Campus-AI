@@ -1030,7 +1030,7 @@ async def manual_override_allocation(
 
 @router.get("/analytics/dcra")
 async def get_dcra_analytics(
-    current_user: dict = Depends(require_role("admin")),
+    current_user: dict = Depends(require_role("admin", "hod")),
     db: AsyncSession = Depends(get_db),
 ):
     # 1. Fetch all Classrooms and calculate CHI statuses

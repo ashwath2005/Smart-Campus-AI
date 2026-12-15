@@ -1,0 +1,9 @@
+{
+  "appId": "com.smartcampus.ai",
+  "appName": "Smart Campus",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  }
+}

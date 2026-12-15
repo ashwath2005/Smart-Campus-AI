@@ -22,22 +22,15 @@ class GuardianService:
     @classmethod
     async def get_linked_ward(cls, db: AsyncSession, guardian_id: int) -> Optional[User]:
         """Find the student ward linked to this guardian."""
-        res = await db.execute(select(User).where(User.guardian_id == guardian_id))
-        ward = res.scalar_one_or_none()
-        
-        # Fallback for demo guardian account: look for student1@campus.com or first student
-        if not ward:
-            res_demo = await db.execute(select(User).where(User.email == "student1@campus.com"))
-            ward = res_demo.scalar_one_or_none()
-            if not ward:
-                res_any = await db.execute(select(User).where(User.role == "student").limit(1))
-                ward = res_any.scalar_one_or_none()
-            if ward:
-                ward.guardian_id = guardian_id
-                await db.commit()
-                await db.refresh(ward)
-                
-        return ward
+        # Only an explicit guardian_id link (set by an admin) grants access to a ward.
+        # Never auto-link an unlinked guardian to some other student.
+        res = await db.execute(
+            select(User)
+            .where(User.guardian_id == guardian_id, User.role == "student")
+            .order_by(User.id)
+            .limit(1)
+        )
+        return res.scalars().first()
 
     @classmethod
     async def get_ward_overview(cls, db: AsyncSession, guardian_user: Dict[str, Any]) -> Dict[str, Any]:
@@ -181,6 +174,12 @@ class GuardianService:
         if gp.student_id != ward.id and guardian_user.get("role") != "admin":
             raise HTTPException(status_code=403, detail="Cannot authorize gate pass for an unlinked student.")
 
+        if gp.status != "PENDING_PARENT_OTP":
+            raise HTTPException(
+                status_code=409,
+                detail=f"Gate pass is {gp.status}; only passes awaiting guardian consent can be decided.",
+            )
+
         # Ensure parent consent is marked as verified
         gp.parent_verified = True
 
@@ -223,6 +222,12 @@ class GuardianService:
 
         if gp.student_id != ward.id and guardian_user.get("role") != "admin":
             raise HTTPException(status_code=403, detail="Cannot reject gate pass for an unlinked student.")
+
+        if gp.status != "PENDING_PARENT_OTP":
+            raise HTTPException(
+                status_code=409,
+                detail=f"Gate pass is {gp.status}; only passes awaiting guardian consent can be decided.",
+            )
 
         updated_gp = await WorkflowEngine.transition_gate_pass(
             db=db,

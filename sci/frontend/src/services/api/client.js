@@ -142,6 +142,15 @@ api.interceptors.response.use(
     // Handle non-401 errors
     if (error.response) {
       const status = error.response.status;
+      const rawDetail = error.response.data?.detail;
+      if (Array.isArray(rawDetail)) {
+        error.response.data.detail = rawDetail
+          .map((d) => (typeof d === 'string' ? d : d?.msg || JSON.stringify(d)))
+          .join(', ');
+      } else if (rawDetail && typeof rawDetail === 'object') {
+        error.response.data.detail = rawDetail.message || rawDetail.msg || JSON.stringify(rawDetail);
+      }
+
       const message =
         error.response.data?.detail ||
         error.response.data?.message ||

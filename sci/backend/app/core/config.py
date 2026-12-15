@@ -1,9 +1,49 @@
 import os
+import secrets
+import warnings
 from typing import List
 from dotenv import load_dotenv
 
 # Load environment variables from .env file
 load_dotenv(override=True)
+
+_DEV_ENVIRONMENTS = {"development", "dev", "local", "test"}
+
+# Values that once shipped as hardcoded defaults in this repository. They are
+# public, so anything signed with them can be forged.
+_KNOWN_PUBLIC_SECRETS = {
+    "smartcampus_secret_key_2024",
+    "SCME_AWN_SECURITY_HMAC_KEY_2026",
+}
+
+
+def _require_secret(name: str) -> str:
+    """
+    Read a signing secret from the environment.
+
+    Missing or publicly known values abort startup, except in a development
+    environment, where a random per-process secret is used instead (tokens and
+    QR codes then stop validating after a restart).
+    """
+    value = (os.getenv(name) or "").strip()
+    if value and value not in _KNOWN_PUBLIC_SECRETS:
+        return value
+
+    environment = os.getenv("ENVIRONMENT", "production").strip().lower()
+    if environment in _DEV_ENVIRONMENTS:
+        warnings.warn(
+            f"{name} is not set; using a random secret for this process only. "
+            f'Set {name} in .env (python -c "import secrets; print(secrets.token_hex(32))").',
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        return secrets.token_hex(32)
+
+    raise RuntimeError(
+        f"{name} must be set to a strong, private value in the environment or .env "
+        f"(ENVIRONMENT={environment!r}). Generate one with: "
+        'python -c "import secrets; print(secrets.token_hex(32))"'
+    )
 
 class Settings:
     PROJECT_NAME: str = "Smart Campus AI Management System"
@@ -31,14 +71,22 @@ class Settings:
         return f"sqlite+aiosqlite:///{db_path}"
 
     # Security & JWT Settings
-    JWT_SECRET: str = os.getenv("JWT_SECRET", "smartcampus_secret_key_2024")
+    JWT_SECRET: str = _require_secret("JWT_SECRET")
     JWT_ALGORITHM: str = "HS256"
-    HMAC_SECRET: str = os.getenv("HMAC_SECRET", "SCME_AWN_SECURITY_HMAC_KEY_2026")
+    HMAC_SECRET: str = _require_secret("HMAC_SECRET")
+
+    # Reverse proxies whose X-Forwarded-For header may be trusted (comma-separated IPs).
+    TRUSTED_PROXIES: List[str] = [
+        ip.strip() for ip in os.getenv("TRUSTED_PROXIES", "").split(",") if ip.strip()
+    ]
     ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440")) # 24 hours
     REFRESH_TOKEN_EXPIRE_DAYS: int = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "7"))
 
     # CORS Allowed Origins
     CORS_ORIGINS: List[str] = [
+        "http://localhost",
+        "https://localhost",
+        "capacitor://localhost",
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "http://localhost:5174",

@@ -1,0 +1,54 @@
+/* ═══════════════════════════════════════════════════════════════════════════════
+   SCME-AWN THEME DEFINITIONS (DARK & LIGHT)
+   ═══════════════════════════════════════════════════════════════════════════════ */
+
+:root,
+[data-theme='dark'],
+.dark {
+  color-scheme: dark;
+  --bg-canvas: #050505;
+  --bg-surface: #0A0A0A;
+  --bg-elevated: #111111;
+  --bg-muted: #161616;
+  --bg-hover: #1A1A1A;
+  --bg-active: #202020;
+
+  --text-primary: #FFFFFF;
+  --text-secondary: #A1A1AA;
+  --text-muted: #71717A;
+  --text-inverse: #050505;
+
+  --border-subtle: #1A1A1A;
+  --border-default: #242424;
+  --border-strong: #333333;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.7);
+  --glass-surface: rgba(10, 10, 10, 0.82);
+}
+
+[data-theme='light'],
+.light {
+  color-scheme: light;
+  --bg-canvas: #F8F9FA;
+  --bg-surface: #FFFFFF;
+  --bg-elevated: #FFFFFF;
+  --bg-muted: #F1F3F5;
+  --bg-hover: #F3F4F6;
+  --bg-active: #E5E7EB;
+
+  --text-primary: #111827;
+  --text-secondary: #4B5563;
+  --text-muted: #6B7280;
+  --text-inverse: #FFFFFF;
+
+  --border-subtle: #F1F3F5;
+  --border-default: #E5E7EB;
+  --border-strong: #D1D5DB;
+
+  --shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.04);
+  --shadow-md: 0 4px 12px rgba(17, 24, 39, 0.06);
+  --shadow-lg: 0 12px 32px rgba(17, 24, 39, 0.10);
+  --glass-surface: rgba(255, 255, 255, 0.88);
+}

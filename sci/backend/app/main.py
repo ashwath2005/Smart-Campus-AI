@@ -109,11 +109,7 @@ async def startup_event():
     except Exception as e:
         print(f"Database Table Initialization Note: {e}")
 
-    if settings.JWT_SECRET == "smartcampus_secret_key_2024":
-        print("\n" + "=" * 80)
-        print("SECURITY NOTE: Default JWT_SECRET is in use for development.")
-        print("Configure a cryptographically secure JWT_SECRET in production environment.")
-        print("=" * 80 + "\n")
+    # JWT_SECRET / HMAC_SECRET are validated at import time in app.core.config.
 
 
 # ─── Health Check Root ────────────────────────────────────────────────────────

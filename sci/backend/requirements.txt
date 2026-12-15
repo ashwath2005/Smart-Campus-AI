@@ -16,3 +16,5 @@ pillow
 aiosqlite
 openpyxl
 alembic
+python-docx
+python-pptx

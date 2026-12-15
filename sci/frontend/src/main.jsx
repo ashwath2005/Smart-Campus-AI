@@ -16,5 +16,4 @@ ReactDOM.createRoot(rootElement).render(
   </React.StrictMode>
 );
 
-// Register service worker for PWA support
 registerServiceWorker();

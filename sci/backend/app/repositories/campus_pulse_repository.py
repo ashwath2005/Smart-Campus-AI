@@ -5,6 +5,12 @@ import json
 from app.models.campus_pulse import CampusActivity, CampusPulseSnapshot
 
 
+# Snapshots stored before this marker were computed with padded minimums (assumed students,
+# rooms and events), so the timeline only reads marked ones.
+MEASURED_MARKER = json.dumps({"engine": "measured"})
+SNAPSHOT_INTERVAL = timedelta(minutes=5)
+
+
 class CampusPulseRepository:
     @staticmethod
     async def log_activity(
@@ -73,11 +79,48 @@ class CampusPulseRepository:
         return snap
 
     @staticmethod
+    async def record_pulse(db: AsyncSession, pulse: dict, department_id: int = None) -> None:
+        """Store a pulse for the timeline, at most once per SNAPSHOT_INTERVAL and scope."""
+        if pulse["activityScore"] is None:
+            return
+        scope = (
+            CampusPulseSnapshot.department_id == department_id
+            if department_id
+            else CampusPulseSnapshot.department_id.is_(None)
+        )
+        recent = await db.execute(
+            select(CampusPulseSnapshot.id).where(
+                scope,
+                CampusPulseSnapshot.metadata_json == MEASURED_MARKER,
+                CampusPulseSnapshot.timestamp > datetime.now() - SNAPSHOT_INTERVAL,
+            ).limit(1)
+        )
+        if recent.first():
+            return
+        await CampusPulseRepository.create_snapshot(
+            db=db,
+            activity_score=pulse["activityScore"],
+            status=pulse["status"],
+            student_score=pulse["students"]["score"] or 0.0,
+            faculty_score=pulse["faculty"]["score"] or 0.0,
+            room_score=pulse["rooms"]["utilization"] or 0.0,
+            event_score=pulse["events"]["score"] or 0.0,
+            lab_score=pulse["labs"]["score"] or 0.0,
+            active_students=pulse["students"]["active"],
+            active_faculty=pulse["faculty"]["active"],
+            occupied_rooms=pulse["rooms"]["occupied"],
+            active_events=pulse["events"]["active"],
+            active_labs=pulse["labs"]["active"],
+            department_id=department_id,
+            metadata_dict=json.loads(MEASURED_MARKER),
+        )
+
+    @staticmethod
     async def get_history(
         db: AsyncSession,
         department_id: int = None,
         timeframe: str = "today",
-        limit: int = 48
+        limit: int = 288
     ):
         now = datetime.now()
         if timeframe == "7d":
@@ -87,15 +130,19 @@ class CampusPulseRepository:
         else:  # today
             start_date = now.replace(hour=0, minute=0, second=0, microsecond=0)
 
-        query = select(CampusPulseSnapshot).where(CampusPulseSnapshot.timestamp >= start_date)
+        query = select(CampusPulseSnapshot).where(
+            CampusPulseSnapshot.timestamp >= start_date,
+            CampusPulseSnapshot.metadata_json == MEASURED_MARKER,
+        )
         if department_id:
             query = query.where(CampusPulseSnapshot.department_id == department_id)
         else:
             query = query.where(CampusPulseSnapshot.department_id.is_(None))
 
-        query = query.order_by(CampusPulseSnapshot.timestamp.asc()).limit(limit)
+        # Newest first so the limit keeps the latest points, then back to time order.
+        query = query.order_by(CampusPulseSnapshot.timestamp.desc()).limit(limit)
         res = await db.execute(query)
-        return res.scalars().all()
+        return list(reversed(res.scalars().all()))
 
     @staticmethod
     async def get_recent_activities(db: AsyncSession, limit: int = 10):

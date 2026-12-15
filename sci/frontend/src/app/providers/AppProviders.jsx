@@ -1,27 +1,34 @@
 import React from 'react';
 import { BrowserRouter } from 'react-router-dom';
-import { ErrorBoundary } from '../../components/ErrorBoundary/ErrorBoundary';
+import { Toaster } from 'react-hot-toast';
 import { ThemeProvider } from '../../context/ThemeContext';
 import { AuthProvider } from '../../context/AuthContext';
 import { NotificationProvider } from '../../context/NotificationContext';
+import { ErrorBoundary } from '../../components/feedback/Feedback';
 
-/**
- * Consolidated Application Providers Tree
- */
 export function AppProviders({ children }) {
   return (
     <ErrorBoundary>
       <ThemeProvider>
-        <AuthProvider>
-          <NotificationProvider>
-            <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <BrowserRouter>
+          <AuthProvider>
+            <NotificationProvider>
               {children}
-            </BrowserRouter>
-          </NotificationProvider>
-        </AuthProvider>
+              <Toaster
+                position="top-right"
+                toastOptions={{
+                  style: {
+                    background: 'var(--bg-elevated)',
+                    color: 'var(--text-primary)',
+                    border: '1px solid var(--border-default)',
+                    fontSize: '13px',
+                  },
+                }}
+              />
+            </NotificationProvider>
+          </AuthProvider>
+        </BrowserRouter>
       </ThemeProvider>
     </ErrorBoundary>
   );
 }
-
-export default AppProviders;

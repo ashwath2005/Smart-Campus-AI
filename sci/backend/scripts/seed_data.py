@@ -8,7 +8,7 @@ from app.models.attendance import Attendance
 from app.models.assignment import Assignment
 from app.models.event import Event
 from app.models.department import Department, Course, Subject
-from app.models.academic import StudyMaterial, InternalMark, SemesterResult, AcademicCalendarEvent
+from app.models.academic import Classroom, StudyMaterial, InternalMark, SemesterResult, AcademicCalendarEvent
 from app.models.placement import Company, Placement, PlacementApplication
 from app.models.communication import Notification
 from app.services.auth_service import hash_password
@@ -51,6 +51,12 @@ async def seed():
                 db.add(course)
                 await db.flush()
             courses.append(course)
+
+        # Seed Classrooms (the timetable generator needs at least one)
+        for number, floor, room_type in [("CS-101", 1, "THEORY"), ("CS-102", 1, "THEORY"), ("CS-LAB-1", 2, "LAB")]:
+            res = await db.execute(select(Classroom).where(Classroom.room_number == number))
+            if not res.scalar_one_or_none():
+                db.add(Classroom(room_number=number, building="CS Block", floor=floor, capacity=60, room_type=room_type, is_lab=room_type == "LAB"))
 
         # ------------------------------------------------------------------
         # 2. Demo Users
@@ -182,7 +188,8 @@ async def seed():
         for name, code, course_id, fac_id, credits in subjects_data:
             res = await db.execute(select(Subject).where(Subject.code == code))
             if not res.scalar_one_or_none():
-                subj = Subject(name=name, code=code, course_id=course_id, faculty_id=fac_id, semester=4)
+                # 3 hours: the 3-day faculty leave seeded below leaves 3 teaching days, one class of a subject per day.
+                subj = Subject(name=name, code=code, course_id=course_id, faculty_id=fac_id, semester=4, weekly_hours=3)
                 db.add(subj)
 
         # ------------------------------------------------------------------

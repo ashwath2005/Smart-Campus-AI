@@ -1,0 +1,143 @@
+/* ═══════════════════════════════════════════════════════════════════════════════
+   SCME-AWN GLOBAL STYLES
+   ═══════════════════════════════════════════════════════════════════════════════ */
+
+@import './tokens.css';
+@import './themes.css';
+@import './utilities.css';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  height: 100%;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: contain;
+  overflow-x: hidden;
+}
+
+#root {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  background: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand-red);
+  outline-offset: 2px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: var(--radius-full);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+/* Keyframes */
+@keyframes scme-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes scme-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+@keyframes scme-fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fade-in {
+  animation: scme-fade-in var(--transition-base) ease-out;
+}
+
+/* Page entrance: blocks rise out of a soft blur one after another.
+   `backwards` fill only, so no transform/filter is left behind on finished elements. */
+@keyframes scme-rise {
+  from { opacity: 0; transform: translateY(16px); filter: blur(6px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+
+@keyframes scme-grow-x {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes scme-grow-y {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+
+:where(.scme-page > *:not(.scme-grid-4, .scme-grid-3, .scme-grid-2, .scme-grid-main)),
+:where(.scme-page > :is(.scme-grid-4, .scme-grid-3, .scme-grid-2, .scme-grid-main) > *) {
+  animation: scme-rise 520ms var(--ease-out) backwards;
+}
+.scme-page > *:nth-child(2) { animation-delay: 60ms; }
+.scme-page > *:nth-child(3) { animation-delay: 120ms; }
+.scme-page > *:nth-child(n + 4) { animation-delay: 180ms; }
+.scme-page > :is(.scme-grid-4, .scme-grid-3, .scme-grid-2, .scme-grid-main) > *:nth-child(1) { animation-delay: 60ms; }
+.scme-page > :is(.scme-grid-4, .scme-grid-3, .scme-grid-2, .scme-grid-main) > *:nth-child(2) { animation-delay: 120ms; }
+.scme-page > :is(.scme-grid-4, .scme-grid-3, .scme-grid-2, .scme-grid-main) > *:nth-child(3) { animation-delay: 180ms; }
+.scme-page > :is(.scme-grid-4, .scme-grid-3, .scme-grid-2, .scme-grid-main) > *:nth-child(n + 4) { animation-delay: 240ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

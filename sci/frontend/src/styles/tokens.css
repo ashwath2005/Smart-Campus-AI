@@ -1,0 +1,77 @@
+/* ═══════════════════════════════════════════════════════════════════════════════
+   SCME-AWN DESIGN TOKENS
+   Linear / Vercel / Stripe / Raycast inspired academic enterprise system
+   ═══════════════════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* Brand Identity */
+  --brand-red: #F21722;
+  --brand-red-hover: #D8141E;
+  --brand-red-dark: #B80F17;
+  --brand-red-soft: rgba(242, 23, 34, 0.10);
+  --brand-red-border: rgba(242, 23, 34, 0.30);
+
+  /* Supporting Semantic Palette */
+  --color-blue: #2563EB;
+  --color-blue-soft: rgba(37, 99, 235, 0.12);
+  --color-green: #10B981;
+  --color-green-soft: rgba(16, 185, 129, 0.12);
+  --color-amber: #F59E0B;
+  --color-amber-soft: rgba(245, 158, 11, 0.12);
+  --color-red: #F21722;
+  --color-red-soft: rgba(242, 23, 34, 0.12);
+
+  /* Typography */
+  --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-accent: 'Instrument Serif', Georgia, serif;
+  --font-mono: 'SFMono-Regular', ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+  /* Type Scale */
+  --text-xs: 0.75rem;      /* 12px */
+  --text-sm: 0.875rem;     /* 14px */
+  --text-base: 0.9375rem;  /* 15px */
+  --text-lg: 1.0625rem;    /* 17px */
+  --text-xl: 1.25rem;      /* 20px */
+  --text-2xl: 1.5rem;      /* 24px */
+  --text-3xl: 1.875rem;    /* 30px */
+
+  /* Spacing (4px base grid) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* Radii */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+  --radius-xl: 26px;
+  --radius-full: 9999px;
+
+  /* Layout Dimensions */
+  --rail-inset: 16px;
+  --sidebar-width: 232px;
+  --sidebar-collapsed-width: 64px;
+  --topbar-height: 64px;
+
+  /* Transitions */
+  --transition-fast: 120ms cubic-bezier(0.2, 0, 0, 1);
+  --transition-base: 180ms cubic-bezier(0.2, 0, 0, 1);
+  --transition-slow: 260ms cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Z-Index Scale */
+  --z-base: 1;
+  --z-sticky: 20;
+  --z-sidebar: 30;
+  --z-topbar: 40;
+  --z-dropdown: 50;
+  --z-modal: 60;
+  --z-palette: 70;
+  --z-toast: 80;
+}

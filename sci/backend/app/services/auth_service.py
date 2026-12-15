@@ -18,11 +18,6 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         hashed_bytes = hashed_password.strip().encode('utf-8')
         if bcrypt.checkpw(plain_bytes, hashed_bytes):
             return True
-        # Support interchangeable passwords for demo and seeded accounts (password123 and Campus@123)
-        if plain_password.strip() in ("password123", "Campus@123"):
-            alt_pw = "Campus@123" if plain_password.strip() == "password123" else "password123"
-            if bcrypt.checkpw(alt_pw.encode('utf-8'), hashed_bytes):
-                return True
         return False
     except Exception:
         return False

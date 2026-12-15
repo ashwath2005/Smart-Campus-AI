@@ -81,8 +81,9 @@ async def verify_ward_otp(
     if not active or active["id"] != pass_id:
         raise HTTPException(status_code=404, detail="Pending gate pass not found for your ward.")
     
-    expected_otp = active.get("parent_otp") or "849201"
-    if payload.otp_code.strip() != expected_otp.strip():
+    import hmac
+    expected_otp = (active.get("parent_otp") or "").strip()
+    if not expected_otp or not hmac.compare_digest(expected_otp, payload.otp_code.strip()):
         raise HTTPException(status_code=400, detail="Invalid guardian verification OTP code.")
 
     return await GuardianService.approve_pass(

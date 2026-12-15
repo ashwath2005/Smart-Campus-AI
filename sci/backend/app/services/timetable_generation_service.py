@@ -86,15 +86,14 @@ class TimetableGenerationService:
             raise ValueError("No active classrooms available in the campus database.")
 
         faculties = await FacultyRepository.get_all_faculty_by_department(db, req.department)
-        if not faculties:
-            # Fallback if empty
-            faculties = [User(id=999, name="Prof. General Handled", role="faculty", department=req.department)]
+        existing_user_res = await db.execute(select(User.id))
+        existing_user_ids = {row[0] for row in existing_user_res.all()}
 
-        # Map faculty to subjects if mapping is missing (using round-robin to distribute workloads)
+        # Map faculty to subjects if mapping is missing or references a non-existent user
         transient_subjects = []
         fac_count = len(faculties)
         for idx, sub in enumerate(subjects):
-            fac_id = sub.faculty_id
+            fac_id = sub.faculty_id if (sub.faculty_id and sub.faculty_id in existing_user_ids) else None
             if not fac_id and fac_count > 0:
                 fac_id = faculties[idx % fac_count].id
             transient_subjects.append(

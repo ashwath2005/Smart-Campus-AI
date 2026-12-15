@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete, update, func, or_
 from app.database import get_db
 from app.middleware.role_checker import require_role
+from app.middleware.auth_middleware import get_current_user
 from app.models.department import Department, Course, Subject
 from app.models.academic import Classroom, Section, Building, AcademicYear, Semester
 from app.models.user import User
@@ -12,6 +13,25 @@ from typing import List, Optional
 from datetime import date
 
 router = APIRouter(prefix="/core-hub", tags=["Core Hub"])
+
+
+def _public_user(user: User) -> dict:
+    """Serialize a User for API responses without credential fields."""
+    return {
+        "id": user.id,
+        "name": user.name,
+        "email": user.email,
+        "role": user.role,
+        "department": user.department,
+        "roll_number": user.roll_number,
+        "employee_id": user.employee_id,
+        "staff_room": user.staff_room,
+        "semester": user.semester,
+        "section": user.section,
+        "phone_number": user.phone_number,
+        "is_first_login": user.is_first_login,
+        "created_at": user.created_at.isoformat() if user.created_at else None,
+    }
 
 # Pydantic Schemas for validation
 
@@ -170,7 +190,10 @@ async def global_search(
 # ----------------- DEPARTMENTS -----------------
 
 @router.get("/departments")
-async def get_departments(db: AsyncSession = Depends(get_db)):
+async def get_departments(
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
     res = await db.execute(select(Department))
     depts = res.scalars().all()
     
@@ -299,7 +322,10 @@ async def bulk_update_departments(
 # ----------------- BUILDINGS -----------------
 
 @router.get("/buildings")
-async def get_buildings(db: AsyncSession = Depends(get_db)):
+async def get_buildings(
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
     res = await db.execute(select(Building))
     return res.scalars().all()
 
@@ -380,7 +406,10 @@ async def bulk_update_buildings(
 # ----------------- CLASSROOMS -----------------
 
 @router.get("/classrooms")
-async def get_classrooms(db: AsyncSession = Depends(get_db)):
+async def get_classrooms(
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
     res = await db.execute(select(Classroom).where(Classroom.is_lab == False))
     return res.scalars().all()
 
@@ -474,7 +503,10 @@ async def bulk_update_classrooms(
 # ----------------- LABORATORIES -----------------
 
 @router.get("/laboratories")
-async def get_laboratories(db: AsyncSession = Depends(get_db)):
+async def get_laboratories(
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
     res = await db.execute(select(Classroom).where(Classroom.is_lab == True))
     return res.scalars().all()
 
@@ -571,7 +603,10 @@ async def bulk_update_laboratories(
 # ----------------- SECTIONS -----------------
 
 @router.get("/sections")
-async def get_sections(db: AsyncSession = Depends(get_db)):
+async def get_sections(
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
     res = await db.execute(select(Section))
     return res.scalars().all()
 
@@ -655,7 +690,10 @@ async def bulk_update_sections(
 # ----------------- SUBJECTS -----------------
 
 @router.get("/subjects")
-async def get_subjects(db: AsyncSession = Depends(get_db)):
+async def get_subjects(
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
     res = await db.execute(select(Subject))
     return res.scalars().all()
 
@@ -764,7 +802,10 @@ async def bulk_update_subjects(
 # ----------------- ACADEMIC YEARS -----------------
 
 @router.get("/academic-years")
-async def get_academic_years(db: AsyncSession = Depends(get_db)):
+async def get_academic_years(
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
     res = await db.execute(select(AcademicYear))
     return res.scalars().all()
 
@@ -845,7 +886,10 @@ async def bulk_update_academic_years(
 # ----------------- SEMESTERS -----------------
 
 @router.get("/semesters")
-async def get_semesters(db: AsyncSession = Depends(get_db)):
+async def get_semesters(
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
     res = await db.execute(select(Semester))
     return res.scalars().all()
 
@@ -931,9 +975,12 @@ async def bulk_update_semesters(
 # ----------------- STUDENTS -----------------
 
 @router.get("/students")
-async def get_students(db: AsyncSession = Depends(get_db)):
+async def get_students(
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(require_role("admin", "hod")),
+):
     res = await db.execute(select(User).where(User.role == "student"))
-    return res.scalars().all()
+    return [_public_user(u) for u in res.scalars().all()]
 
 @router.post("/students")
 async def create_student(
@@ -965,7 +1012,7 @@ async def create_student(
     db.add(student)
     await db.commit()
     await db.refresh(student)
-    return student
+    return _public_user(student)
 
 @router.put("/students/{id}")
 async def update_student(
@@ -997,7 +1044,7 @@ async def update_student(
     student.phone_number = data.phone_number
     
     await db.commit()
-    return student
+    return _public_user(student)
 
 @router.delete("/students/{id}")
 async def delete_student(
@@ -1026,9 +1073,12 @@ async def bulk_delete_students(
 # ----------------- STAFF -----------------
 
 @router.get("/staff")
-async def get_staff(db: AsyncSession = Depends(get_db)):
+async def get_staff(
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(require_role("admin", "hod")),
+):
     res = await db.execute(select(User).where(User.role.in_(["faculty", "hod"])))
-    return res.scalars().all()
+    return [_public_user(u) for u in res.scalars().all()]
 
 @router.post("/staff")
 async def create_staff(
@@ -1059,7 +1109,7 @@ async def create_staff(
     db.add(staff)
     await db.commit()
     await db.refresh(staff)
-    return staff
+    return _public_user(staff)
 
 @router.put("/staff/{id}")
 async def update_staff(
@@ -1090,7 +1140,7 @@ async def update_staff(
     staff.phone_number = data.phone_number
     
     await db.commit()
-    return staff
+    return _public_user(staff)
 
 @router.delete("/staff/{id}")
 async def delete_staff(
