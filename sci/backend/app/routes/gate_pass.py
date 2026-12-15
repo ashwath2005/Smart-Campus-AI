@@ -2,7 +2,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Body, Query
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import Dict, Any, Optional
+from typing import Dict, Any, List, Literal, Optional
 from datetime import datetime
 
 from app.database import get_db
@@ -12,6 +12,9 @@ from app.services.gate_pass_service import GatePassService
 from app.models.gate_pass import GatePassPolicy
 
 logger = logging.getLogger(__name__)
+# Statuses that still need someone to act. Only these can be listed without a row limit.
+OpenStatus = Literal["PENDING_PARENT_OTP", "PENDING_WARDEN_APPROVAL", "APPROVED", "OUT", "OVERDUE"]
+
 router = APIRouter(prefix="/gate-pass", tags=["Autonomous AI Gate Pass"])
 
 
@@ -77,7 +80,7 @@ async def gate_exit_scan(
     Transitions status APPROVED -> OUT. Sets actual_exit_time.
     """
     user_role = current_user.get("role")
-    if user_role not in ["admin", "faculty", "security"]:
+    if user_role not in ["admin", "security"]:
         raise HTTPException(status_code=403, detail="Gate Exit scan requires Security/Admin role")
 
     return await GatePassService.exit_scan(db=db, qr_token=qr_token, guard_id=current_user.get("id"))
@@ -94,7 +97,7 @@ async def gate_return_scan(
     Transitions status OUT -> RETURNED. Sets actual_return_time.
     """
     user_role = current_user.get("role")
-    if user_role not in ["admin", "faculty", "security"]:
+    if user_role not in ["admin", "security"]:
         raise HTTPException(status_code=403, detail="Gate Return scan requires Security/Admin role")
 
     return await GatePassService.return_scan(db=db, qr_token=qr_token, guard_id=current_user.get("id"))
@@ -105,12 +108,29 @@ async def verify_parent_otp(
     pass_id: int = Body(...),
     otp_code: str = Body(...),
     db: AsyncSession = Depends(get_db),
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(require_role("guardian")),
 ):
     """
-    Verify Parent Guardian OTP code for Hostel Weekend Leave.
+    Guardian consent via the 6-digit parent OTP. Only the student's own linked
+    guardian may verify; success forwards the pass for Warden approval, exactly
+    like the Guardian Portal approve action.
     """
-    return await GatePassService.verify_parent_otp(db=db, pass_id=pass_id, otp_code=otp_code)
+    from app.models.gate_pass import GatePass
+    from app.models.user import User
+    from app.services.guardian_service import GuardianService
+
+    gp = await db.get(GatePass, pass_id)
+    if not gp or gp.status != "PENDING_PARENT_OTP":
+        raise HTTPException(status_code=404, detail="No gate pass awaiting parent OTP with this ID")
+    student = await db.get(User, gp.student_id)
+    if not student or student.guardian_id != current_user.get("id"):
+        raise HTTPException(status_code=403, detail="You are not the linked guardian for this student")
+    if not GatePassService.parent_otp_matches(gp, otp_code):
+        raise HTTPException(status_code=400, detail="Invalid parent OTP code")
+
+    return await GuardianService.approve_pass(
+        db, current_user, pass_id, remarks="Authorized via parent OTP verification"
+    )
 
 
 class WardenActionRequest(BaseModel):
@@ -128,8 +148,8 @@ async def warden_approve_pass(
     Hostel Warden / HOD 1-Click Approval endpoint.
     """
     user_role = (current_user.get("role") or "").lower()
-    if user_role not in ["admin", "faculty", "hod", "warden"]:
-        raise HTTPException(status_code=403, detail="Warden or Faculty role required")
+    if user_role not in ["admin", "hod", "warden"]:
+        raise HTTPException(status_code=403, detail="Warden, HOD or Admin role required")
 
     return await GatePassService.warden_approve(db=db, pass_id=req.pass_id, action=req.action, warden_id=current_user.get("id"))
 
@@ -165,6 +185,7 @@ async def trigger_overdue_check(
 
 
 @router.get("/my-passes")
+@router.get("/student")
 async def get_my_passes(
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(get_current_user)
@@ -179,19 +200,45 @@ async def get_my_passes(
     return await GatePassService.get_student_passes(db=db, student_id=user_id)
 
 
+@router.get("/{pass_id}/qr", responses={200: {"content": {"image/png": {}}}})
+async def get_pass_qr(
+    pass_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    """PNG QR code of the signed gate token. Visible only to the pass owner (or admin)."""
+    import io
+    import qrcode
+    from fastapi.responses import Response
+    from app.models.gate_pass import GatePass
+
+    gp = await db.get(GatePass, pass_id)
+    if not gp or (gp.student_id != current_user.get("id") and current_user.get("role") != "admin"):
+        raise HTTPException(status_code=404, detail="Gate pass not found")
+    token = GatePassService.current_signed_token(gp)
+    if not token:
+        raise HTTPException(status_code=409, detail="This pass has no gate token")
+
+    buf = io.BytesIO()
+    qrcode.make(token, box_size=8, border=2).save(buf, format="PNG")
+    return Response(content=buf.getvalue(), media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
 @router.get("/all-passes")
 async def get_all_passes_admin(
+    status: Optional[List[OpenStatus]] = Query(None),
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(get_current_user)
 ):
     """
-    Security / Admin / Warden list of all gate passes.
+    Security / Admin / Warden list: the newest 100 passes, or all passes in the given open
+    statuses (repeatable, e.g. ?status=OUT&status=OVERDUE).
     """
     user_role = current_user.get("role")
     if user_role not in ["admin", "faculty", "security", "warden", "hod"]:
         raise HTTPException(status_code=403, detail="Admin/Security role required")
 
-    return await GatePassService.get_all_passes_admin(db=db)
+    return await GatePassService.get_all_passes_admin(db=db, statuses=status)
 
 
 @router.get("/analytics")

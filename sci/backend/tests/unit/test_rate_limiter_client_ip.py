@@ -35,3 +35,10 @@ def test_both_auth_mounts_use_strict_tier():
     assert mw._get_tier(_request("/api/auth/login")) is STRICT_TIER
     assert mw._get_tier(_request("/api/v1/auth/login")) is STRICT_TIER
     assert mw._get_tier(_request("/api/students/me")) is not STRICT_TIER
+    assert mw._get_tier(_request("/api/v1/auth/register")) is STRICT_TIER
+
+
+def test_session_endpoints_use_standard_tier():
+    mw = _middleware()
+    for path in ("/api/auth/me", "/api/v1/auth/me", "/api/auth/refresh", "/api/auth/logout"):
+        assert mw._get_tier(_request(path)) is not STRICT_TIER, path

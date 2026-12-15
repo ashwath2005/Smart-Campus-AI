@@ -488,7 +488,7 @@ async def get_hod_dashboard_analytics(
     dispatches = [
         {
             "id": f"disp-{n.id}",
-            "author": n.sender or "Administrative Desk",
+            "author": getattr(n, "sender", None) or "Administrative Desk",
             "context": f"on {n.title}",
             "time": n.created_at.strftime("%I:%M %p") if n.created_at else "Today",
             "message": n.message,
@@ -496,10 +496,23 @@ async def get_hod_dashboard_analytics(
         for n in notifs
     ]
 
+    from app.models.academic import Section
+    from app.models.department import Department
+    sec_query = select(func.count(Section.id))
+    if dept:
+        sec_query = sec_query.join(Department, Section.department_id == Department.id).where(
+            or_(Department.code == dept, Department.name == dept)
+        )
+    total_sections = (await db.execute(sec_query)).scalar() or 0
+
     return {
         "deptAttendanceRate": dept_att_rate,
         "deptFacultyCount": dept_faculty_count,
         "deptStudentsCount": dept_students_count,
+        "avg_attendance": dept_att_rate,
+        "total_faculty": dept_faculty_count,
+        "total_students": dept_students_count,
+        "total_sections": total_sections,
         "dispatches": dispatches,
     }
 

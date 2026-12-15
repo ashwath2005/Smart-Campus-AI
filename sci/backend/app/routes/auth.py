@@ -315,6 +315,34 @@ async def change_first_password(
     return {"message": "Password updated successfully. You now have full portal access."}
 
 
+class ChangePasswordRequest(BaseModel):
+    # Login trims the typed password, so an untrimmed one could never be used again.
+    model_config = {"str_strip_whitespace": True}
+
+    old_password: str
+    new_password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
+
+
+@router.post("/change-password")
+async def change_password(
+    req: ChangePasswordRequest,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Change the signed-in user's password. All their sessions must sign in again."""
+    user = await db.get(User, current_user["id"])
+    # 400, not 401: the session is fine, so the client must not try to refresh it.
+    if not user or not verify_password(req.old_password, user.password):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
+
+    user.password = hash_password(req.new_password)
+    user.is_first_login = False
+    user.password_changed = True
+    await db.flush()
+    await revoke_all_user_tokens(user.id, db)
+    return {"message": "Password updated. Please sign in again."}
+
+
 @router.post("/skip-password-change")
 async def skip_password_change(
     current_user: dict = Depends(get_current_user),

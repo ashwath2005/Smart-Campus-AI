@@ -75,10 +75,10 @@ async def list_students_for_attendance(
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    if current_user["role"] not in ("faculty", "admin"):
+    if current_user["role"] not in ("faculty", "admin", "hod"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only faculty or admin can view student lists for attendance",
+            detail="Only faculty, HODs, or admin can view student lists for attendance",
         )
     query = select(User).where(User.role == "student")
     if department:
@@ -340,6 +340,11 @@ async def get_class_attendance_status(
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if current_user["role"] not in ("faculty", "hod", "admin"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only faculty, HODs, or admin can view class attendance",
+        )
     parsed_date = normalize_attendance_date(date)
     query = select(Attendance).where(
         Attendance.subject == subject,
