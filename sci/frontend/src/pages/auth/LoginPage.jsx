@@ -102,12 +102,14 @@ export function LoginPage() {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <Link
               to={ROUTES.FORGOT_PASSWORD}
+              className="touch-link"
               style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}
             >
               Forgot password?
             </Link>
             <Link
               to={ROUTES.REGISTER}
+              className="touch-link"
               style={{ fontSize: 12.5, color: 'var(--brand-red)', fontWeight: 500 }}
             >
               Create account

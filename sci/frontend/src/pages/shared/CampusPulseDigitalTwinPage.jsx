@@ -184,7 +184,7 @@ export function CampusPulseDigitalTwinPage() {
                 {l.label}
               </span>
             ))}
-            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">{CAMPUS_META.attribution}</a>
+            <a className="touch-link" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">{CAMPUS_META.attribution}</a>
           </div>
         </Card>
 

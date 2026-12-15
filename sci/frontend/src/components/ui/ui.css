@@ -26,7 +26,7 @@
 .ui-btn--sm { height: 32px; padding: 0 12px; font-size: var(--text-xs); }
 .ui-btn--md { height: 38px; padding: 0 16px; font-size: var(--text-sm); }
 .ui-btn--lg { height: 44px; padding: 0 20px; font-size: var(--text-base); }
-.ui-btn--icon { width: 34px; height: 34px; padding: 0; }
+.ui-btn--icon { width: 34px; height: 34px; padding: 0; flex-shrink: 0; }
 
 .ui-btn--primary {
   background: var(--brand-red);
@@ -222,8 +222,14 @@
   letter-spacing: 0.01em;
   border: 1px solid transparent;
   white-space: nowrap;
+  max-width: 100%;
+}
+.ui-badge-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ui-badge-dot {
+  flex-shrink: 0;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -268,6 +274,7 @@
   color: var(--text-secondary);
 }
 .ui-metric-icon {
+  flex-shrink: 0;
   width: 34px;
   height: 34px;
   border-radius: var(--radius-full);
@@ -355,6 +362,8 @@
   border-collapse: collapse;
   text-align: left;
   font-size: var(--text-sm);
+  /* Columns keep whole words; a wide table scrolls inside its frame. */
+  overflow-wrap: break-word;
 }
 .ui-table th {
   padding: 11px 16px;
@@ -669,9 +678,6 @@
     gap: 6px;
     min-width: 0;
   }
-  .ui-metric-icon {
-    flex-shrink: 0;
-  }
   .ui-metric-value {
     font-size: clamp(1.4rem, 7vw, 1.85rem);
   }
@@ -690,7 +696,24 @@
   .ui-btn--md,
   .ui-tab,
   .ui-input,
-  .ui-select,
-  .shell-cmd-btn { height: 44px; }
+  .ui-select { height: 44px; }
   .ui-btn--icon { width: 44px; height: 44px; }
+  .ui-input-action {
+    right: 2px;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    align-items: center;
+    justify-content: center;
+  }
+  .ui-input--with-action { padding-right: 46px; }
+  .touch-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  input[type='file'] {
+    width: 100%;
+    padding: 10px 0;
+  }
 }

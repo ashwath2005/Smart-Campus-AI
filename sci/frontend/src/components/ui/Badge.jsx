@@ -5,7 +5,7 @@ export function Badge({ children, variant = 'default', dot = false, className = 
   return (
     <span className={`ui-badge ui-badge--${variant} ${className}`}>
       {dot && <span className="ui-badge-dot" />}
-      {children}
+      <span className="ui-badge-label">{children}</span>
     </span>
   );
 }

@@ -67,6 +67,7 @@ export function ForgotPasswordPage() {
 
         <Link
           to={ROUTES.LOGIN}
+          className="touch-link"
           style={{
             display: 'inline-flex',
             alignItems: 'center',

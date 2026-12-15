@@ -122,8 +122,8 @@ export function Topbar({ onOpenMobile, onOpenPalette }) {
               <span
                 style={{
                   position: 'absolute',
-                  top: 5,
-                  right: 5,
+                  top: 'calc(50% - 10px)',
+                  right: 'calc(50% - 10px)',
                   width: 8,
                   height: 8,
                   borderRadius: '50%',
@@ -158,7 +158,7 @@ export function Topbar({ onOpenMobile, onOpenPalette }) {
                   </Button>
                 )}
               </div>
-              <div style={{ maxHeight: 280, overflowY: 'auto' }}>
+              <div style={{ maxHeight: 280, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
                 {notifications.length === 0 ? (
                   <div style={{ padding: 20, textAlign: 'center', fontSize: 12.5, color: 'var(--text-muted)' }}>
                     No notifications yet
@@ -174,6 +174,7 @@ export function Topbar({ onOpenMobile, onOpenPalette }) {
                         navigate(ROUTES.NOTIFICATIONS);
                       }}
                       style={{
+                        flexShrink: 0,
                         width: '100%',
                         textAlign: 'left',
                         padding: '10px 14px',
@@ -227,7 +228,7 @@ export function Topbar({ onOpenMobile, onOpenPalette }) {
                   {ROLE_LABELS[user?.role] || user?.role}
                 </div>
               </div>
-              <div style={{ padding: 6, display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <div style={{ padding: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <Button
                   variant="ghost"
                   size="sm"

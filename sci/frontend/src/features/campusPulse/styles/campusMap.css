@@ -97,7 +97,7 @@
 .cm-legend-item { display: inline-flex; align-items: center; gap: 6px; }
 .cm-legend a { color: inherit; text-decoration: underline; }
 
-.cm-list { max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.cm-list { max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
 .cm-list button {
   display: flex;
   justify-content: space-between;

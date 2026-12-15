@@ -348,6 +348,13 @@
   margin: 0 auto;
 }
 
+/* A long name or email breaks inside its box instead of pushing the layout wider. */
+.shell-content,
+.shell-dropdown,
+.ui-modal {
+  overflow-wrap: anywhere;
+}
+
 /* Dropdown */
 .shell-dropdown-wrap {
   position: relative;
@@ -406,6 +413,8 @@
   font-size: 14.5px;
   color: var(--text-primary);
 }
+/* Always focused while the palette is open, so a focus ring adds nothing. */
+.cmd-input:focus-visible { outline: none; }
 
 .cmd-list {
   max-height: 360px;
@@ -501,6 +510,7 @@
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
+    gap: 4px;
     background: var(--glass-surface);
     backdrop-filter: blur(14px);
     border: 1px solid var(--border-default);
@@ -535,6 +545,23 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+}
+
+/* Finger-sized controls on phones */
+@media (max-width: 600px) {
+  .shell-cmd-btn,
+  .shell-more-btn,
+  .cmd-input { height: 44px; }
+  .cmd-input-row { padding-block: 6px; }
+  .cmd-item { min-height: 44px; }
+  .cmd-item + .cmd-item { margin-top: 4px; }
+  .shell-brand-link { min-height: 44px; }
+  /* Menus line up with the screen edge, not with their small button. */
+  .shell-dropdown-wrap { position: static; }
+  .shell-dropdown {
+    right: 12px;
+    top: calc(100% + 4px);
   }
 }
 
