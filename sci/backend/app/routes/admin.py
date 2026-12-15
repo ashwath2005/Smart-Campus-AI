@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, delete, or_, and_, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 from pydantic import BaseModel, EmailStr
 from typing import Optional, List
@@ -36,6 +37,19 @@ async def log_audit_action(db: AsyncSession, user: dict, action: str, resource: 
         await db.flush()
     except Exception:
         pass
+
+
+async def delete_unless_in_use(db: AsyncSession, record, label: str):
+    """Delete a record, or answer 409 when other records still point to it."""
+    try:
+        await db.delete(record)
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{label} is still used by other records. Remove those first.",
+        )
 
 
 # ─── Pydantic Schemas ────────────────────────────────────────────────────────
@@ -1581,8 +1595,7 @@ async def delete_department(
 
     name = dept.name
     code = dept.code
-    await db.delete(dept)
-    await db.flush()
+    await delete_unless_in_use(db, dept, f"Department {name}")
 
     await log_audit_action(
         db,
@@ -1777,8 +1790,16 @@ async def delete_subject(
 
     name = subject.name
     code = subject.code
-    await db.delete(subject)
-    await db.flush()
+    course_id = subject.course_id
+    await delete_unless_in_use(db, subject, f"Subject {name}")
+
+    # create_subject makes a hidden course with the same code. Left behind, it would block
+    # deleting the department forever.
+    course = await db.get(Course, course_id)
+    if course and course.code == code:
+        others = await db.scalar(select(func.count(Subject.id)).where(Subject.course_id == course_id))
+        if not others:
+            await delete_unless_in_use(db, course, f"Course {code}")
 
     await log_audit_action(
         db,
@@ -1930,8 +1951,7 @@ async def delete_section(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Section not found.")
 
     name = sec.section_name
-    await db.delete(sec)
-    await db.flush()
+    await delete_unless_in_use(db, sec, f"Section {name}")
 
     await log_audit_action(
         db,
@@ -2091,8 +2111,7 @@ async def delete_classroom(
         raise HTTPException(status_code=404, detail="Classroom not found.")
 
     room_num = classroom.room_number
-    await db.delete(classroom)
-    await db.flush()
+    await delete_unless_in_use(db, classroom, f"Room {room_num}")
 
     await log_audit_action(
         db,
