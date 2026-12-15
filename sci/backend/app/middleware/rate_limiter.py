@@ -14,6 +14,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from app.services.auth_service import decode_token
+from app.core.config import settings
 
 
 class RateLimitStore:
@@ -138,8 +139,9 @@ STANDARD_TIER = {
     "key_prefix": "standard",
 }
 
-# Path prefix that triggers the strict tier
-STRICT_PATH_PREFIX = "/api/auth/"
+# Path prefixes that trigger the strict tier. The API is mounted at both
+# /api and /api/v1, so both auth mounts must be covered.
+STRICT_PATH_PREFIXES = ("/api/auth/", "/api/v1/auth/")
 
 # Module-level store instance shared across middleware
 rate_limit_store = RateLimitStore()
@@ -184,8 +186,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         """
         Extract the client IP address from the request.
 
-        Checks the X-Forwarded-For header first (for reverse proxy setups),
-        then falls back to the direct client host.
+        Uses the direct client host. X-Forwarded-For is only trusted when
+        the direct peer is listed in settings.TRUSTED_PROXIES.
 
         Args:
             request: The incoming HTTP request.
@@ -193,17 +195,17 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         Returns:
             The client's IP address as a string.
         """
-        # Check X-Forwarded-For header (set by reverse proxies / load balancers)
-        forwarded_for = request.headers.get("x-forwarded-for")
-        if forwarded_for:
-            # X-Forwarded-For can contain multiple IPs; the first is the client
-            return forwarded_for.split(",")[0].strip()
+        peer = request.client.host if request.client else "unknown"
 
-        # Fall back to direct client connection info
-        if request.client:
-            return request.client.host
+        # X-Forwarded-For is client-controlled, so it is honoured only when the
+        # direct peer is a reverse proxy listed in TRUSTED_PROXIES.
+        if peer in settings.TRUSTED_PROXIES:
+            forwarded_for = request.headers.get("x-forwarded-for")
+            if forwarded_for:
+                # Rightmost entry is the one appended by our trusted proxy.
+                return forwarded_for.split(",")[-1].strip() or peer
 
-        return "unknown"
+        return peer
 
     def _get_tier(self, request: Request) -> dict:
         """
@@ -220,7 +222,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             The tier configuration dictionary (STRICT_TIER or STANDARD_TIER).
         """
         path = request.url.path
-        if path.startswith(STRICT_PATH_PREFIX):
+        if path.startswith(STRICT_PATH_PREFIXES):
             return STRICT_TIER
         return STANDARD_TIER
 
@@ -263,8 +265,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         limit tier based on the request path, checks the rate limit store,
         and either allows the request to proceed or returns a 429 response.
 
-        Auth endpoints (/api/auth/*) use the strict tier (5 req/60s).
-        All other endpoints use the standard tier (60 req/60s).
+        Auth endpoints (/api/auth/*, /api/v1/auth/*) use the strict tier
+        (30 req/60s per IP). All other endpoints use the standard tier
+        (200 req/60s).
         Each tier uses a separate key prefix so counters don't interfere.
 
         Args:
@@ -278,10 +281,15 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if request.method == "OPTIONS":
             return await call_next(request)
 
-        client_identifier = self._get_client_identifier(request)
-
         # Determine rate limit tier based on request path
         tier = self._get_tier(request)
+
+        # Brute-force protection on auth routes is always keyed by IP: a bearer
+        # token must not buy an attacker a fresh login budget.
+        if tier is STRICT_TIER:
+            client_identifier = self._get_client_ip(request)
+        else:
+            client_identifier = self._get_client_identifier(request)
         key_prefix = tier["key_prefix"]
         max_requests = tier["max_requests"]
         window_seconds = tier["window_seconds"]

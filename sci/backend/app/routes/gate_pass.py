@@ -154,7 +154,8 @@ async def cancel_gate_pass(
 
 @router.post("/check-overdue")
 async def trigger_overdue_check(
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(require_role("admin", "warden", "security")),
 ):
     """
     Background Overdue Detection & Escalation Engine Task.

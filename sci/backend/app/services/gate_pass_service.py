@@ -17,8 +17,6 @@ from app.utils.websocket_manager import manager as ws_manager
 from app.utils.audit_metadata import parse_audit_metadata, serialize_audit_metadata
 from app.core.config import settings
 
-HMAC_SECRET = getattr(settings, "HMAC_SECRET", "SCME_AWN_SECURITY_HMAC_KEY_2026")
-
 
 class GatePassService:
 
@@ -29,7 +27,7 @@ class GatePassService:
         Exposes MINIMAL PII in the QR code string.
         Format: SCME-GP:{pass_id}:{nonce}:{signature}
         """
-        secret = getattr(settings, "HMAC_SECRET", HMAC_SECRET)
+        secret = settings.HMAC_SECRET
         payload = f"SCME-GP:{pass_id}:{nonce}"
         signature = hmac.new(
             secret.encode(),
@@ -57,7 +55,7 @@ class GatePassService:
             nonce = parts[2]
             provided_sig = parts[3]
 
-            secret = getattr(settings, "HMAC_SECRET", HMAC_SECRET)
+            secret = settings.HMAC_SECRET
             expected_sig = hmac.new(
                 secret.encode(),
                 f"SCME-GP:{pass_id}:{nonce}".encode(),
@@ -108,13 +106,8 @@ class GatePassService:
             student_res = await db.execute(select(User).where(User.id == gp.student_id))
             student = student_res.scalar_one_or_none()
             student_name = getattr(student, "name", f"Student #{gp.student_id}") if student else f"Student #{gp.student_id}"
+            # The parent OTP may only ever go to the student's own linked guardian.
             guardian_id = getattr(student, "guardian_id", None) if student else None
-
-            if not guardian_id:
-                g_res = await db.execute(select(User).where(User.role == "guardian").limit(1))
-                g_user = g_res.scalar_one_or_none()
-                if g_user:
-                    guardian_id = g_user.id
 
             notifs = []
             if gp.status == "PENDING_PARENT_OTP":
@@ -125,6 +118,16 @@ class GatePassService:
                         category="gatepass",
                         priority="high",
                         user_id=guardian_id,
+                        created_by=gp.student_id
+                    ))
+                else:
+                    # No linked guardian: alert wardens (without the OTP) so the link can be fixed.
+                    notifs.append(Notification(
+                        title="Gate Pass Blocked: No Guardian Linked",
+                        message=f"{student_name}'s {gp.pass_type} to {gp.destination} needs parent OTP approval, but no guardian is linked to this student.",
+                        category="gatepass",
+                        priority="high",
+                        target_role="warden",
                         created_by=gp.student_id
                     ))
             elif gp.status == "PENDING_WARDEN_APPROVAL":

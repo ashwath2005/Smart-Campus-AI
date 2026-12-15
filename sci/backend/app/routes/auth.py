@@ -1,11 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from typing import Optional
 from app.database import get_db
 from app.models.user import User
-from app.services.auth_service import hash_password, verify_password, create_token, decode_token
+from app.services.auth_service import hash_password, verify_password, create_token
 from app.services.token_service import (
     create_refresh_token,
     rotate_refresh_token,
@@ -16,6 +16,11 @@ from app.services.token_service import (
 from app.middleware.auth_middleware import get_current_user
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+# Roles a visitor may create for themselves. Staff and privileged roles
+# (faculty, hod, admin, warden, security) are provisioned by an admin only.
+SELF_REGISTER_ROLES = {"student", "guardian"}
+MIN_PASSWORD_LENGTH = 8
 
 
 def _set_refresh_cookie(response: Response, raw_token: str, remember_me: bool) -> None:
@@ -34,15 +39,25 @@ def _set_refresh_cookie(response: Response, raw_token: str, remember_me: bool) -
 
 
 class RegisterRequest(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=100)
     email: EmailStr
-    password: str
-    role: str
+    password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
+    role: str = "student"
     department: Optional[str] = None
     roll_number: Optional[str] = None
     semester: Optional[int] = None
     section: Optional[str] = "A"
     remember_me: bool = False
+
+    @field_validator("role")
+    @classmethod
+    def role_must_be_self_registrable(cls, value: str) -> str:
+        role = (value or "").strip().lower()
+        if role not in SELF_REGISTER_ROLES:
+            raise ValueError(
+                f"Self-registration is only available for: {', '.join(sorted(SELF_REGISTER_ROLES))}"
+            )
+        return role
 
 
 class LoginRequest(BaseModel):
@@ -274,7 +289,7 @@ async def update_profile(
 
 
 class ChangeFirstPasswordRequest(BaseModel):
-    new_password: str
+    new_password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
 
 
 @router.post("/change-first-password")
@@ -320,27 +335,11 @@ async def skip_password_change(
 @router.post("/refresh")
 async def refresh(request: Request, response: Response, db: AsyncSession = Depends(get_db)):
     """Rotate refresh token and issue a new access token."""
+    # Only the httpOnly refresh-token cookie can mint a new access token.
+    # An access token must never be able to renew itself, or a stolen token
+    # could be kept alive indefinitely.
     old_token = request.cookies.get("refresh_token")
     if not old_token:
-        # Check if Authorization Bearer token was supplied
-        auth_header = request.headers.get("Authorization")
-        if auth_header and auth_header.startswith("Bearer "):
-            raw_token = auth_header.split(" ")[1]
-            try:
-                payload = decode_token(raw_token)
-                uid = payload.get("user_id") or payload.get("id")
-                if uid:
-                    user = await db.get(User, uid)
-                    if user:
-                        new_access_token = create_token({
-                            "user_id": user.id,
-                            "email": user.email,
-                            "role": user.role,
-                            "name": user.name,
-                        })
-                        return {"access_token": new_access_token, "token": new_access_token}
-            except Exception:
-                pass
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh token missing",
