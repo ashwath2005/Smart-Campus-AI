@@ -50,11 +50,15 @@ export function AuthProvider({ children }) {
           setToken(latestToken);
           tokenStorage.updateUser(validatedUser);
         })
-        .catch(() => {
-          // Token invalid or expired without valid refresh, clear session
-          setUser(null);
-          setToken(null);
-          tokenStorage.clear();
+        .catch((err) => {
+          const status = err?.response?.status;
+          // Only an auth rejection ends the session. Rate limiting (429), server errors and
+          // network failures keep the stored session; the next request will retry.
+          if (status === 401 || status === 403) {
+            setUser(null);
+            setToken(null);
+            tokenStorage.clear();
+          }
         })
         .finally(() => setIsLoading(false));
     } else {

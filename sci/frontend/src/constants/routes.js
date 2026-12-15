@@ -29,6 +29,8 @@ export const ROUTES = {
   // Faculty
   FACULTY_DASHBOARD: '/faculty',
   FACULTY_LOCATOR: '/faculty-locator',
+  FACULTY_MARK_ATTENDANCE: '/faculty/attendance',
+  FACULTY_MARKS_ENTRY: '/faculty/marks',
 
   // Administration
   ADMIN_DASHBOARD: '/admin',
@@ -52,6 +54,7 @@ export const ROUTES = {
   GUARDIAN_GATE_ALIAS: '/guardian/gate-pass',
 
   // Shared Features
+  LEAVE_APPROVALS: '/leave-approvals',
   ACADEMIC_CALENDAR: '/calendar',
   EVENTS: '/events',
   PLACEMENTS: '/placements',

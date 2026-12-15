@@ -1,111 +1,74 @@
 /**
- * Campus 3D Coordinate Mapping & Building Metadata
- * Mathematically derived from georeferenced SKCET ground truth
+ * Campus buildings prepared for the 2D map and the 3D scene.
+ * All positions, outlines and names come from OpenStreetMap (data/skcetGeoData.js).
  */
-import { CAMPUS_BUILDINGS_GEO, CAMPUS_BOUNDARY, CAMPUS_ROADS_GEO, CAMPUS_SPORTS_GEO, CAMPUS_GATES_GEO } from "../data/skcetGeoData";
-import { geoToLocal, polygonToThreeShape, calculatePolygonCentroid } from "./geoProjection";
+import { CAMPUS_BUILDINGS_GEO, CAMPUS_BOUNDARY, CAMPUS_SPORTS_GEO } from '../data/skcetGeoData';
+import { geoToLocal, polygonToThreeShape } from './geoProjection';
 
-export { CAMPUS_BOUNDARY, CAMPUS_ROADS_GEO, CAMPUS_SPORTS_GEO, CAMPUS_GATES_GEO };
+// Height used in 3D when OpenStreetMap has no floor count. Drawing only, never shown as a fact.
+const DRAWN_FLOORS = 3;
+const FLOOR_HEIGHT = 1.1;
 
-// Define key major landmarks for collision-free progressive disclosure
-const MAJOR_LANDMARK_CODES = new Set(["VLC", "ADMIN", "C1-C2", "SKH", "SKS"]);
-
-// Build real Three.js structures with geometric shapes from footprint polygons
 export const CAMPUS_BUILDINGS = CAMPUS_BUILDINGS_GEO.map((bldg) => {
-  const shapeData = polygonToThreeShape(bldg.footprint);
-  const [cx, cz] = shapeData ? shapeData.center : geoToLocal(bldg.latitude, bldg.longitude);
-  const width = shapeData ? shapeData.dimensionsMeters[0] * 0.25 : 12;
-  const depth = shapeData ? shapeData.dimensionsMeters[1] * 0.25 : 12;
-  const height = (bldg.floors || 3) * 2.2;
-  const isMajorLandmark = MAJOR_LANDMARK_CODES.has(bldg.code) || bldg.isMajorLandmark || false;
-
+  const { shape, center, localPoints } = polygonToThreeShape(bldg.footprint);
+  const drawnFloors = bldg.floors || DRAWN_FLOORS;
   return {
     ...bldg,
-    isMajorLandmark,
-    position: [cx, 0, cz],
-    dimensions: [Math.max(6, width), height, Math.max(6, depth)],
-    shape: shapeData?.shape || null,
-    localPoints: shapeData?.localPoints || []
+    position: [center[0], 0, center[1]],
+    drawnFloors,
+    height: drawnFloors * FLOOR_HEIGHT,
+    shape,
+    localPoints,
   };
 });
 
-// Camera Presets aligned to true georeferenced landmarks
+/** Extent of the campus outline in local units. */
+export const CAMPUS_BOUNDS = (() => {
+  const pts = CAMPUS_BOUNDARY.map(([lat, lon]) => geoToLocal(lat, lon));
+  const xs = pts.map((p) => p[0]);
+  const zs = pts.map((p) => p[1]);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minZ = Math.min(...zs);
+  const maxZ = Math.max(...zs);
+  return {
+    minX, maxX, minZ, maxZ,
+    width: maxX - minX,
+    depth: maxZ - minZ,
+    center: [(minX + maxX) / 2, (minZ + maxZ) / 2],
+  };
+})();
+
+const at = (geo) => {
+  const [x, z] = geoToLocal(geo.latitude, geo.longitude);
+  return [x, 0, z];
+};
+const building = (osmId) => CAMPUS_BUILDINGS.find((b) => b.osmId === osmId);
+
+// `span` is how many local units across should fit in the view.
+const preset = (id, geo, span) => geo && { id, name: geo.name, target: at(geo), span };
+
 export const CAMERA_PRESETS = [
   {
-    id: "overview",
-    name: "Campus Overview",
-    description: "Isometric perspective of the complete SKCET campus",
-    position: [40, 68, 72],
-    target: [8, 0, 10]
+    id: 'overview',
+    name: 'Whole Campus',
+    target: [CAMPUS_BOUNDS.center[0], 0, CAMPUS_BOUNDS.center[1]],
+    span: CAMPUS_BOUNDS.width * 1.3,
   },
-  {
-    id: "library-admin",
-    name: "Vankatram Library & Admin",
-    description: "Central governance and iconic digital library rotunda",
-    position: [22, 38, 26],
-    target: [5, 0, -10]
-  },
-  {
-    id: "academic-quad",
-    name: "C1-C2 Academic Quad",
-    description: "C1-C2 quadrangle, EEE, ECE, Mech and Mechatronics blocks",
-    position: [38, 42, 48],
-    target: [8, 0, 24]
-  },
-  {
-    id: "stadium",
-    name: "Sri Krishna Stadium",
-    description: "400m synthetic athletic track & sports arena",
-    position: [82, 46, 38],
-    target: [42, 0, 18]
-  },
-  {
-    id: "krishna-square",
-    name: "Krishna Square Plaza",
-    description: "Central quadrangle forum and western academic avenues",
-    position: [8, 32, 28],
-    target: [-12, 0, 12]
-  }
+  preset('library', building(571426542), 70),
+  preset('c1c2', building(93419160), 80),
+  preset('stadium', CAMPUS_SPORTS_GEO, 110),
+].filter(Boolean);
+
+export const OCCUPANCY_LEVELS = [
+  { id: 'low', label: 'Low (under 45%)', color: '#10B981' },
+  { id: 'moderate', label: 'Moderate (45–74%)', color: '#F59E0B' },
+  { id: 'high', label: 'High (75% or more)', color: '#EF4444' },
+  { id: 'none', label: 'No room data', color: '#71717A' },
 ];
 
-/**
- * Resolver to map any legacy query or alias to the verified SKCET building
- */
-export function resolveBuilding(query) {
-  if (!query) return null;
-  const q = String(query).trim().toLowerCase();
-  return (
-    CAMPUS_BUILDINGS.find(
-      (b) =>
-        b.id.toLowerCase() === q ||
-        b.name.toLowerCase() === q ||
-        b.code.toLowerCase() === q ||
-        (b.aliases && b.aliases.some((alias) => alias.toLowerCase() === q))
-    ) || null
-  );
+/** Level for an occupancy percentage; null/undefined means nothing is recorded. */
+export function occupancyLevel(pct) {
+  const id = pct == null ? 'none' : pct >= 75 ? 'high' : pct >= 45 ? 'moderate' : 'low';
+  return OCCUPANCY_LEVELS.find((l) => l.id === id);
 }
-
-export const getDensityColor = (densityPct) => {
-  if (densityPct >= 75) {
-    return {
-      hex: "#EF4444",
-      emissive: "#DC2626",
-      status: "High Activity",
-      badge: "High Density"
-    };
-  }
-  if (densityPct >= 45) {
-    return {
-      hex: "#F59E0B",
-      emissive: "#D97706",
-      status: "Moderate Activity",
-      badge: "Moderate"
-    };
-  }
-  return {
-    hex: "#10B981",
-    emissive: "#059669",
-    status: "Optimal Flow",
-    badge: "Normal"
-  };
-};

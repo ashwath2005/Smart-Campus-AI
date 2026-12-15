@@ -4,13 +4,14 @@ import { Compass } from "lucide-react";
 export function CampusCompass({ cameraAngle = 0, onResetNorth }) {
   return (
     <button
+      type="button"
       onClick={onResetNorth}
       className="dt-compass-widget"
       title="True North Indicator (Click to align North up)"
       aria-label="Align camera to True North"
       style={{
         position: "absolute",
-        top: "60px",
+        top: "14px",
         left: "14px",
         width: "44px",
         height: "44px",
@@ -27,14 +28,13 @@ export function CampusCompass({ cameraAngle = 0, onResetNorth }) {
         backdropFilter: "blur(8px)",
         WebkitBackdropFilter: "blur(8px)",
         color: "#F4F4F5",
-        outline: "none",
         transition: "all 0.2s ease"
       }}
     >
       {/* Rotating Dial Needle */}
       <div
         style={{
-          transform: `rotate(${-cameraAngle}rad)`,
+          transform: `rotate(${cameraAngle}rad)`,
           transition: "transform 0.1s ease-out",
           display: "flex",
           flexDirection: "column",

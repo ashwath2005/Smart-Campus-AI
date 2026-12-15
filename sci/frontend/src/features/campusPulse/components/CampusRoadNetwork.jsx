@@ -4,7 +4,7 @@ import { CAMPUS_ROADS_GEO } from "../data/skcetGeoData";
 import { geoToLocal } from "../utils/geoProjection";
 
 export function CampusRoadNetwork({ debugMode = false }) {
-  // Generate unified merged ribbon buffer geometry for all 119 real road segments
+  // Generate unified merged ribbon buffer geometry for every mapped road and footpath
   const { asphaltGeometry, centerlineGeometry } = useMemo(() => {
     const vertices = [];
     const centerLines = [];
@@ -64,9 +64,10 @@ export function CampusRoadNetwork({ debugMode = false }) {
       {/* Real Asphalt Pavement Mesh */}
       <mesh geometry={asphaltGeometry} receiveShadow>
         <meshStandardMaterial
-          color="#121215"
+          color="#2C2C33"
           roughness={0.92}
           metalness={0.08}
+          side={THREE.DoubleSide}
         />
       </mesh>
 

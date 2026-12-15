@@ -5,3 +5,9 @@ dist-ssr/
 *.local
 *.log
 .env
+
+# Playwright E2E (sessions hold live tokens)
+playwright/.auth/
+test-results/
+playwright-report/
+blob-report/

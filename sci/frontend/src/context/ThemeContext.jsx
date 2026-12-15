@@ -31,10 +31,13 @@ export function ThemeProvider({ children }) {
     // Add transition for smooth theme switching
     root.style.setProperty('transition', 'background-color 0.3s ease, color 0.3s ease');
     
+    root.setAttribute('data-theme', resolved);
     if (resolved === 'dark') {
       root.classList.add('dark');
+      root.classList.remove('light');
     } else {
       root.classList.remove('dark');
+      root.classList.add('light');
     }
     setResolvedTheme(resolved);
   }, []);
