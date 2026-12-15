@@ -181,12 +181,14 @@ async def mark_attendance(
             detail="Only faculty can mark attendance",
         )
 
+    marked_date = normalize_attendance_date(req.date)
+
     # Check if record already exists for this student, subject, and date
     exist_res = await db.execute(
         select(Attendance).where(
             Attendance.student_id == req.student_id,
             Attendance.subject == req.subject,
-            Attendance.date == req.date
+            Attendance.date == marked_date
         )
     )
     record = exist_res.scalar_one_or_none()
@@ -201,7 +203,7 @@ async def mark_attendance(
             student_id=req.student_id,
             faculty_id=current_user["id"],
             subject=req.subject,
-            date=req.date,
+            date=marked_date,
             status=req.status,
             status_type=req.status_type,
             remarks=req.remarks

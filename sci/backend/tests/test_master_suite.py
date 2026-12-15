@@ -1,3 +1,4 @@
+import os
 import sys
 import json
 import urllib.request
@@ -7,7 +8,7 @@ import time
 import math
 from datetime import date, datetime, timedelta
 
-BASE_URL = "http://127.0.0.1:8000"
+BASE_URL = os.getenv("SMARTCAMPUS_BASE_URL", "http://127.0.0.1:8000")
 
 # Results tracking
 test_results = []
@@ -113,7 +114,8 @@ def run_all_tests():
     student_tok = tokens.get("student")
     if student_tok:
         res = http_req("/api/auth/refresh", method="POST", token=student_tok)
-        record("Auth", "Token Refresh Endpoint", res["status"] == 200 and "access_token" in res["data"], f"Status: {res['status']}")
+        # Only the httpOnly refresh cookie may renew a session; an access token must not renew itself.
+        record("Auth", "Reject Token Refresh Without Cookie", res["status"] == 401, f"Status: {res['status']}")
 
     # Get Current User /api/auth/me
     if student_tok:

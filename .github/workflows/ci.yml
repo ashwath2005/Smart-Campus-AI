@@ -37,13 +37,23 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      # The app refuses to start without strong secrets. These live only for this run.
+      - name: Generate Throwaway Secrets
+        run: |
+          for name in JWT_SECRET HMAC_SECRET; do
+            value=$(openssl rand -hex 32)
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+          echo "PYTHONPATH=." >> "$GITHUB_ENV"
+
       - name: Run Gate Pass HMAC Security Tests
         working-directory: ./sci/backend
         env:
           PYTHONUTF8: "1"
           USE_MYSQL: "false"
         run: |
-          python -u test_gate_pass_security.py
+          python -u tests/integration/test_gate_pass_security.py
 
       - name: Run Algorithmic Unit Tests
         working-directory: ./sci/backend
@@ -51,11 +61,12 @@ jobs:
           PYTHONUTF8: "1"
           USE_MYSQL: "false"
         run: |
-          python -u test_alra.py
-          python -u test_skill_gap.py
-          python -u test_classroom_allocation.py
-          python -u test_permanent_classroom.py
-          python -u test_learning_intelligence.py
+          python -u tests/integration/test_alra.py
+          python -u tests/integration/test_skill_gap.py
+          python -u tests/integration/test_classroom_allocation.py
+          python -u tests/integration/test_learning_intelligence.py
+          pip install pytest
+          python -m pytest tests/unit -q
 
       - name: Run Master End-to-End Test Suite
         working-directory: ./sci/backend
@@ -64,8 +75,11 @@ jobs:
           USE_MYSQL: "false"
         run: |
           uvicorn app.main:app --port 8000 &
-          sleep 5
-          python -u test_master_suite.py
+          curl --retry 30 --retry-delay 1 --retry-connrefused -sf http://127.0.0.1:8000/api/system/health
+          # The server creates the tables on start; the suite signs in with the seeded demo accounts.
+          python scripts/seed_data.py
+          python -u tests/integration/test_permanent_classroom.py
+          python -u tests/test_master_suite.py
 
   frontend-build:
     name: Frontend Quality & Production Bundle
